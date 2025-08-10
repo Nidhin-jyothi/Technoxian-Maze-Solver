@@ -30,6 +30,8 @@ setup(
     entry_points={
         'console_scripts': [
             'micromouse_node = maze_solver_sim.micromouse_node:main',
+            'node_maze_runner = maze_solver_sim.node_maze_runner:main',
+            'node_obstacle_avoidance = maze_solver_sim.node_obstacle_avoidance:main',
         ],
     },
 )
