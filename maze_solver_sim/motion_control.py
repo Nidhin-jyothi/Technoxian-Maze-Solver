@@ -7,10 +7,10 @@ class MotionController:
         self.Kp_turn = 1.0
         self.max_turn_speed = 0.4
         self.min_turn_speed = 0.05
-        self.forward_speed = 0.05
+        self.forward_speed = 0.08
         self.Kc_center = 0.55
         self.max_center_turn = 0.30
-        self.yaw_kp = 0.6
+        self.yaw_kp = 0.8
 
     def forward_control(self, left, right, desired_yaw, current_yaw):
         twist = Twist()
