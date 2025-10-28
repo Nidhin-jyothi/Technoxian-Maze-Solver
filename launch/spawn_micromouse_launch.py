@@ -33,8 +33,8 @@ def generate_launch_description():
         executable='spawn_entity.py',
         arguments=['-topic','/robot_description',
                    '-entity', robotXacroName,
-                   #'-x', '1.3', '-y', '1.3', '-z', '0.05'
-                   '-x', '0.0', '-y', '0.0', '-z', '0.05'
+                   '-x', '1.35', '-y', '1.33', '-z', '0.05'
+                   #'-x', '0.0', '-y', '0.0', '-z', '0.05'
         ],
         output='screen')
     

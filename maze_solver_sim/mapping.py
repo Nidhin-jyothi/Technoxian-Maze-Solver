@@ -55,13 +55,11 @@ class Mapping:
 
     def apply_hysteresis(self, current_val, measured_dist):
         # Only change UNKNOWN based on two thresholds; keep confirmed states as-is
-        if current_val == UNKNOWN:
-            if measured_dist < self.wall_close:
-                return WALL
-            elif measured_dist > self.wall_open:
-                return OPEN
-            else:
-                return UNKNOWN
+        
+        if measured_dist < self.wall_close:
+            return WALL
+        elif measured_dist > self.wall_open:
+            return OPEN
         else:
             return current_val
 
@@ -73,7 +71,8 @@ class Mapping:
             return
 
         # Mark current as visited
-        self.map[cell_y][cell_x] = VISITED
+        if self.map[cell_y][cell_x] != WALL:
+          self.map[cell_y][cell_x] = VISITED
 
         # Discretize heading and get fixed neighbor offsets
         dir_idx = self.get_direction(current_yaw)
@@ -102,7 +101,7 @@ class Mapping:
                 print("      → out of bounds, skipped")
 
         # Recalculate flood fill (consider moving this to trigger only on new-cell entry)
-        self.run_flood_fill(goal_x=15, goal_y=15)
+        self.run_flood_fill(goal_x=8, goal_y=8)
 
         print(f"[MAPPING] Map updated. Total visited cells: {sum(row.count(VISITED) for row in self.map)}")
         self.print_map()

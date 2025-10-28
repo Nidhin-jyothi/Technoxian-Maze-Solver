@@ -86,9 +86,11 @@ class MicromouseNode(Node):
 
             best = self.choose_best_neighbor(cell_x, cell_y, yaw, current_cost)
             if best is None:
-                self.get_logger().warn("No valid lower-cost neighbor found. Stopping.")
-                self.state = "STOPPED"
-                self.cmd_pub.publish(Twist())
+                self.get_logger().warn("No valid neighbor found. Rotating to rescan.")
+                # small rotate-in-place to break ties / rescan
+                twist = Twist()
+                twist.angular.z = 0.5
+                self.cmd_pub.publish(twist)
                 return
 
             self.target_yaw = best["target_yaw"]
@@ -101,7 +103,8 @@ class MicromouseNode(Node):
                 self.move_start_xy = (pose.position.x, pose.position.y)
 
         elif self.state == "MOVING_FORWARD":
-            if front < 0.038:  
+            if front < 0.06:
+                self.get_logger().warn("Wall detected in front. Stopping.")  
                 twist = Twist()
                 self.state = "DECIDING"
                 return
@@ -126,8 +129,15 @@ class MicromouseNode(Node):
         self.cmd_pub.publish(twist)
 
     def choose_best_neighbor(self, cell_x, cell_y, yaw, current_cost):
-        # moves: (dx, dy, target_yaw)
-        # Cardinal yaws: North=+pi/2, East=0, South=-pi/2, West=pi
+        """
+        Priority system:
+        1. Downhill moves (cost decreases toward goal)
+        2. Unknown cells (exploration)
+        3. Same/higher cost OPEN cells (escape pockets)
+        4. VISITED cells (backtrack only as last resort)
+        
+        NEVER consider WALL cells.
+        """
         moves = [
             (0, 1,  math.pi/2),   # North
             (1, 0,  0.0),         # East
@@ -135,23 +145,79 @@ class MicromouseNode(Node):
             (-1, 0, math.pi),     # West
         ]
 
-        best = None
-        best_cost = current_cost
+        current_cost = self.mapping.cost_map[cell_y][cell_x]
+
+        downhill = []
+        unknowns = []
+        flat_open = []
+        visited_cells = []
+
+        def turn_penalty(target_yaw):
+            """Prefer forward, then ±90°, then 180°"""
+            err = abs(normalize_angle(target_yaw - yaw))
+            return err
 
         for dx, dy, tgt_yaw in moves:
             nx, ny = cell_x + dx, cell_y + dy
-            if 0 <= nx < self.mapping.map_size and 0 <= ny < self.mapping.map_size:
-                neighbor_state = self.mapping.map[ny][nx]
-                # In cell-based map, WALL cell is blocked; UNKNOWN/OPEN are allowed during exploration
-                if neighbor_state == WALL:
-                    continue
+            
+            # Bounds check
+            if not (0 <= nx < self.mapping.map_size and 0 <= ny < self.mapping.map_size):
+                continue
 
-                ncost = self.mapping.cost_map[ny][nx]
-                if ncost != -1 and ncost < best_cost:
-                    best_cost = ncost
-                    best = {"target_yaw": tgt_yaw}
+            state = self.mapping.map[ny][nx]
+            
+            # WALL is the ONLY cell type we completely skip
+            if state == WALL:
+                continue
 
-        return best
+            ncost = self.mapping.cost_map[ny][nx]
+            tp = turn_penalty(tgt_yaw)
+            item = (ncost, tp, {"target_yaw": tgt_yaw})
+
+            # Categorize by COST FIRST, then by state
+            # Priority: cost-based decisions override VISITED status
+            
+            if ncost != -1 and current_cost != -1 and ncost == current_cost - 1:
+                # Strict downhill (toward goal) - ALWAYS take this, even if visited
+                downhill.append(item)
+            elif ncost == -1:
+                # UNKNOWN or unreached by BFS - prioritize exploration
+                unknowns.append(item)
+            elif ncost != -1 and state != VISITED:
+                # OPEN cells with same/higher cost (escape pockets)
+                # Only add if NOT visited
+                flat_open.append(item)
+            elif state == VISITED:
+                # VISITED cells are ONLY backtracking if no better option exists
+                visited_cells.append(item)
+
+        # Priority 1: Strict downhill moves (most efficient path)
+        if downhill:
+            downhill.sort(key=lambda t: (t[0], t[1]))
+            self.get_logger().info(f"Choosing DOWNHILL neighbor (cost {downhill[0][0]})")
+            return downhill[0][2]
+
+        # Priority 2: Explore UNKNOWN cells (new areas)
+        if unknowns:
+            unknowns.sort(key=lambda t: t[1])  # smallest turn first
+            self.get_logger().info("Choosing UNKNOWN cell for exploration")
+            return unknowns[0][2]
+
+        # Priority 3: Same/higher cost OPEN cells (escape local minima)
+        if flat_open:
+            flat_open.sort(key=lambda t: (t[0], t[1]))
+            self.get_logger().info(f"Choosing FLAT/OPEN neighbor (cost {flat_open[0][0]})")
+            return flat_open[0][2]
+
+        # Priority 4: Backtrack through VISITED cells (last resort)
+        if visited_cells:
+            visited_cells.sort(key=lambda t: (t[0], t[1]))
+            self.get_logger().info(f"⚠ BACKTRACKING through visited cell (cost {visited_cells[0][0]})")
+            return visited_cells[0][2]
+
+        # No valid moves at all (completely trapped)
+        return None
+
     
 
 def main(args=None):
